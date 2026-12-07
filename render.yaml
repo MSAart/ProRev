@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: whatsapp-transaction-recorder
+    runtime: node
+    plan: starter
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: transaction-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_PATH
+        value: /var/data/transactions.sqlite3
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_GROUP_ID
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false

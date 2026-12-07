@@ -1,36 +1,55 @@
 # Bot Pencatat Transaksi WhatsApp
 
-Webhook Python sederhana untuk menerima pesan teks dari satu grup WhatsApp yang dibuat melalui WhatsApp Groups API, mencatat transaksi yang formatnya dikenali ke SQLite, dan mengekspornya sebagai CSV.
+Webhook Node.js untuk WhatsApp Cloud API Meta. Bot memverifikasi signature Meta, menyaring satu ID grup, mencatat transaksi dan item ke SQLite, serta menyediakan ekspor CSV.
 
-## Prasyarat Meta
+## Konfigurasi Meta
 
-- Pastikan akun WhatsApp Business Anda benar-benar memiliki akses ke Groups API. Akses fitur grup memiliki persyaratan dan ketersediaan tersendiri; aplikasi ini tidak dapat mengaktifkannya atau melewati eligibility Meta.
-- Buat grup khusus bot melalui alur Groups API yang tersedia untuk akun Anda. Bot ini tidak dapat bergabung ke atau membaca riwayat grup WhatsApp biasa yang sudah ada.
-- Siapkan aplikasi Meta, WhatsApp Business Account, webhook HTTPS publik, App Secret, verification token, dan ID grup dari alur API Meta.
-- Langganan webhook ke field `messages` pada konfigurasi WhatsApp.
+1. Pastikan akun WhatsApp Business Anda memiliki akses Groups API dan buat grup lewat alur resmi Meta. Bot tidak bisa bergabung ke atau membaca riwayat grup WhatsApp biasa yang sudah ada.
+2. Di Meta for Developers, siapkan aplikasi dengan produk WhatsApp, nomor bisnis, dan webhook HTTPS publik.
+3. Isi callback URL sebagai `https://DOMAIN/webhook`, verification token sesuai `META_VERIFY_TOKEN`, lalu subscribe ke field `messages`.
+4. Dapatkan `META_APP_SECRET` dari pengaturan aplikasi Meta. Isi juga ID grup yang diizinkan.
 
-Cloud API tidak mengenakan biaya instalasi aplikasi ini. Penggunaan produksi tidak dijamin gratis; biaya pesan atau ketentuan lain dari Meta dapat berlaku. Periksa tarif dan eligibility di dashboard/dokumentasi Meta sebelum produksi.
+Cloud API tidak mengenakan biaya instalasi proyek ini. Penggunaan produksi tidak dijamin gratis; biaya pesan atau ketentuan lain dari Meta dapat berlaku. Periksa eligibility dan harga di dashboard Meta.
 
-## Menjalankan
+## Menjalankan di macOS
 
-Gunakan Python 3.9 atau lebih baru. Tidak ada paket pihak ketiga yang perlu dipasang.
+Perlu Node.js 20 atau lebih baru.
 
 ```sh
-export META_APP_SECRET='app-secret-dari-meta'
-export META_VERIFY_TOKEN='token-verifikasi-buatan-anda'
-export WHATSAPP_GROUP_ID='id-grup-dari-meta'
-export ADMIN_TOKEN='token-rahasia-untuk-unduh-csv'
-export PORT=8080
-python3 bot.py
+npm install
+cp .env.example .env
 ```
 
-Atur callback URL Meta ke `https://alamat-publik-anda/webhook` dan isi verification token yang sama dengan `META_VERIFY_TOKEN`. Server ini tidak menyediakan TLS sendiri; gunakan HTTPS reverse proxy atau tunnel yang Anda percayai. Pastikan webhook Meta dapat menjangkau server sebelum mengandalkan pencatatan produksi.
+Edit `.env` dan masukkan nilai asli:
 
-Database dibuat otomatis di `transactions.sqlite3`. Ganti lokasinya dengan mengatur `DATABASE_PATH`.
+```dotenv
+PORT=8080
+META_APP_SECRET=app_secret_dari_meta
+META_VERIFY_TOKEN=token_verifikasi_buatan_sendiri
+WHATSAPP_GROUP_ID=id_grup_dari_meta
+ADMIN_TOKEN=token_rahasia_untuk_csv
+DATABASE_PATH=transactions.sqlite3
+```
 
-## Format Pesan
+Jangan commit `.env` atau membagikan App Secret. Jalankan server:
 
-Untuk daftar item Brainrot, kirim teks atau caption gambar dengan pola berikut:
+```sh
+npm start
+```
+
+Meta memerlukan callback HTTPS yang dapat diakses dari internet. Server aplikasi berjalan pada port `8080` dan tidak menyediakan TLS sendiri; gunakan HTTPS reverse proxy, tunnel, atau hosting yang Anda percayai. Periksa `http://localhost:8080/health` untuk memastikan aplikasi hidup.
+
+## Deploy ke Render
+
+Repo ini menyediakan [render.yaml](render.yaml) untuk web service Node.js, health check, environment variables rahasia, dan persistent disk SQLite di `/var/data`. Hubungkan repo GitHub ke Render, pilih **New + > Blueprint**, lalu deploy Blueprint tersebut. Isi `META_APP_SECRET`, `META_VERIFY_TOKEN`, `WHATSAPP_GROUP_ID`, dan `ADMIN_TOKEN` saat diminta atau di menu Environment service. Jangan masukkan secret ke `render.yaml`.
+
+Blueprint memakai plan `starter` karena persistent disk memerlukan plan berbayar. Cek harga Render sebelum deploy. Plan gratis tidak menyediakan persistent disk untuk data SQLite yang tahan restart; bila harus memakai free plan, gunakan database eksternal yang persisten dan ubah konfigurasi storage sebelum mencatat transaksi nyata. Render mengatur `PORT` secara otomatis.
+
+Setelah deploy, salin URL HTTPS service, misalnya `https://nama-service.onrender.com`, ke webhook Meta sebagai `https://nama-service.onrender.com/webhook`. Pastikan verification token sama dengan `META_VERIFY_TOKEN`, subscribe ke `messages`, dan periksa `https://nama-service.onrender.com/health`.
+
+## Format Transaksi
+
+Kirim sebagai teks atau caption gambar:
 
 ```text
 Transaksi beli#46
@@ -39,23 +58,19 @@ List item
 2. Item lainnya | 450m/s | 25 ribu
 ```
 
-Bot mencatat nomor transaksi, jenis beli, nomor dan nama tiap item, income per detik, dan harga satuan. Total transaksi dihitung dari penjumlahan harga item. Satuan harga seperti `k`, `rb`, `ribu`, `jt`, dan `juta` didukung; rate item menggunakan `m/s` atau `b/s`.
+Bot mencatat nomor transaksi, jenis beli, nomor dan nama setiap item, income per detik, dan harga satuan. Total dihitung dari jumlah harga item. Satuan harga `k`, `rb`, `ribu`, `jt`, dan `juta` didukung; rate menggunakan `m/s` atau `b/s`. Caption dapat diproses, tetapi tulisan yang hanya terlihat di gambar belum dibaca dengan OCR.
 
-Transaksi umum juga bisa dikirim seperti `Pemasukan 1,5 jt penjualan` atau `Pengeluaran Rp 20.000 parkir`. Pesan ambigu atau tidak mengikuti format akan diabaikan. Bot membaca teks dan caption, bukan isi visual foto struk; nominal di dalam gambar tidak diekstrak dengan OCR. Pesan yang berhasil dicatat tetap perlu diperiksa manusia sebelum dipakai sebagai pembukuan resmi.
-
-## Ekspor
-
-Unduh CSV dengan token admin:
+## Ekspor CSV
 
 ```sh
 curl -H "Authorization: Bearer $ADMIN_TOKEN" \
-  https://alamat-publik-anda/transactions.csv -o transaksi.csv
+  http://localhost:8080/transactions.csv -o transaksi.csv
 ```
 
-Endpoint `/health` hanya untuk pemeriksaan status. Ekspor berisi ID pengirim dan teks pesan asli; jaga database dan token admin sebagai data sensitif. Pastikan anggota grup mengetahui bahwa bot mencatat transaksi.
+Ekspor berisi ID pengirim dan teks asli; perlakukan sebagai data sensitif. Pastikan anggota grup mengetahui bahwa bot mencatat transaksi. Transaksi yang diproses sebaiknya tetap diperiksa sebelum menjadi pembukuan resmi.
 
 ## Tes
 
 ```sh
-python3 -m unittest -v
+npm test
 ```
